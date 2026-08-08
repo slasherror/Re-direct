@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NeuralSound — Opening…</title>
+<meta name="robots" content="noindex, follow">
+<link rel="canonical" href="https://neuralsound.org/tools/music-separation">
+
+<!-- Fallback for users with JavaScript disabled: send them to the web app -->
+<noscript>
+  <meta http-equiv="refresh" content="0; url=https://neuralsound.org/tools/music-separation">
+</noscript>
+
+<!-- Social preview (so shared links look right) -->
+<meta property="og:title" content="NeuralSound — AI Vocal Remover &amp; Music Separation">
+<meta property="og:description" content="Separate vocals, drums, bass and instruments with AI. Open on iOS, Android or the web.">
+<meta property="og:url" content="https://neuralsound.org/go">
+<meta property="og:type" content="website">
+
+<style>
+  :root { color-scheme: light dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    display: flex; align-items: center; justify-content: center;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    background: #0b0d12; color: #e8ecf3; text-align: center; padding: 24px;
+  }
+  .wrap { max-width: 420px; width: 100%; }
+  .logo { font-size: 22px; font-weight: 700; letter-spacing: -.3px; margin-bottom: 28px; }
+  .logo span { color: #6c8cff; }
+  .spinner {
+    width: 34px; height: 34px; margin: 0 auto 20px;
+    border: 3px solid rgba(255,255,255,.15); border-top-color: #6c8cff;
+    border-radius: 50%; animation: spin .8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  p { font-size: 15px; line-height: 1.5; color: #a8b2c4; margin: 0 0 26px; }
+  .links { display: none; }
+  .links.show { display: block; }
+  a.btn {
+    display: block; padding: 13px 18px; margin: 10px 0; border-radius: 12px;
+    background: #171b25; border: 1px solid #262c3a; color: #e8ecf3;
+    text-decoration: none; font-size: 15px; font-weight: 500;
+  }
+  a.btn:hover { background: #1e232f; }
+  .hint { font-size: 12.5px; color: #6b7486; margin-top: 18px; }
+</style>
+</head>
+<body>
+
+<div class="wrap">
+  <div class="logo">Neural<span>Sound</span></div>
+  <div class="spinner" id="spinner"></div>
+  <p id="msg">Taking you to the right place…</p>
+
+  <div class="links" id="links">
+    <a class="btn" href="https://apps.apple.com/us/app/neuralsound-vocal-remover-ai/id6756906827">Download on the App Store</a>
+    <a class="btn" id="play-link" href="https://play.google.com/store/apps/details?id=com.neuralsound.musicseparation">Get it on Google Play</a>
+    <a class="btn" href="https://neuralsound.org/tools/music-separation">Open in your browser</a>
+    <div class="hint">Not redirected automatically? Pick an option above.</div>
+  </div>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ------------------------------------------------------------------ *
+   * 1. DESTINATIONS — edit these three lines only.
+   * ------------------------------------------------------------------ */
+  var DEST = {
+    ios:     "https://apps.apple.com/us/app/neuralsound-vocal-remover-ai/id6756906827",
+    android: "https://play.google.com/store/apps/details?id=com.neuralsound.musicseparation",
+    web:     "https://neuralsound.org/tools/music-separation"
+  };
+
+  /* Package id, used to hand Android off to the Play Store app directly.
+     Must match the id in DEST.android. */
+  var ANDROID_PKG = "com.neuralsound.musicseparation";
+
+  /* Forward incoming ?utm_source=... etc. to the destination. Set to false to disable. */
+  var FORWARD_QUERY = true;
+
+  /* Show the manual buttons if the redirect hasn't happened by then (ms). */
+  var FALLBACK_MS = 2500;
+
+  /* ------------------------------------------------------------------ *
+   * 2. PLATFORM DETECTION
+   * ------------------------------------------------------------------ */
+  function detect() {
+    var ua = navigator.userAgent || navigator.vendor || window.opera || "";
+    var platform = navigator.platform || "";
+    var touch = navigator.maxTouchPoints || 0;
+
+    /* --- Manual override for testing/campaigns: ?platform=ios or #android --- */
+    var forced = (location.search.match(/[?&]platform=(ios|android|web)\b/i) ||
+                  location.hash.match(/^#(ios|android|web)$/i) || [])[1];
+    if (forced) return forced.toLowerCase();
+
+    /* --- Client Hints (Chrome/Edge on Android, most reliable when present) --- */
+    var uaData = navigator.userAgentData;
+    if (uaData && typeof uaData.platform === "string") {
+      var p = uaData.platform.toLowerCase();
+      if (p === "android") return "android";
+      /* Note: uaData is not exposed by Safari, so iOS never lands here. */
+    }
+
+    /* --- Android (must be checked before generic mobile checks) --- */
+    if (/android/i.test(ua)) {
+      /* Amazon Fire tablets report "Android" but ship no Play Store, so a
+         store link is a dead end for them. Match the whole KF* model family,
+         not just the Silk browser — a Fire running sideloaded Chrome sends
+         no Silk token and would otherwise look like an ordinary Android. */
+      if (/\bSilk\/|\bKF[A-Z]{2,5}\b|Kindle Fire/i.test(ua)) return "web";
+      return "android";
+    }
+
+    /* --- iPhone / iPod / older iPads --- */
+    if (/iPad|iPhone|iPod/.test(ua) && !window.MSStream) return "ios";
+
+    /* --- iPadOS 13+ : reports itself as a Mac. Distinguish by touch points.
+           A real Mac has maxTouchPoints === 0; an iPad reports 5. --- */
+    if ((/Mac/i.test(platform) || /Macintosh/i.test(ua)) && touch > 1) return "ios";
+
+    /* --- Vision Pro / other Apple mobile surfaces --- */
+    if (/CriOS|FxiOS|EdgiOS/i.test(ua)) return "ios";
+
+    /* --- Everything else: Windows, macOS, Linux, ChromeOS, bots --- */
+    return "web";
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 3. BUILD TARGET URL (carrying campaign params through)
+   * ------------------------------------------------------------------ */
+  /* Campaign params that arrived on this link, minus our own override. */
+  function incomingParams() {
+    return location.search.replace(/^\?/, "")
+      .replace(/(^|&)platform=(ios|android|web)(&|$)/i, "$1")
+      .replace(/^&|&$/g, "");
+  }
+
+  function buildUrl(target) {
+    var url = DEST[target] || DEST.web;
+    if (!FORWARD_QUERY) return url;
+
+    var incoming = incomingParams();
+    if (!incoming) return url;
+    return url + (url.indexOf("?") === -1 ? "?" : "&") + incoming;
+  }
+
+  /* ------------------------------------------------------------------ *
+   * 4. GO
+   * ------------------------------------------------------------------ */
+  var target = detect();
+  var dest = buildUrl(target);
+
+  var label = { ios: "the App Store", android: "Google Play", web: "NeuralSound" };
+  var msgEl = document.getElementById("msg");
+  if (msgEl) msgEl.textContent = "Opening " + label[target] + "…";
+
+  /* replace() keeps this page out of history, so Back doesn't bounce users
+     into an infinite redirect loop. */
+  function nav(url) {
+    try { window.location.replace(url); }
+    catch (e) { window.location.href = url; }
+  }
+
+  function showLinks(message) {
+    var s = document.getElementById("spinner");
+    var l = document.getElementById("links");
+    if (s) s.style.display = "none";
+    if (msgEl && message) msgEl.textContent = message;
+    if (l) l.className = "links show";
+  }
+
+  /* An https://play.google.com link renders the store's *web page* in the
+     browser instead of opening the Play Store app. The app-targeting URL
+     below fixes that — but Chrome only hands off to another app when the
+     navigation carries user activation, so firing it on page load is
+     silently ignored. The tap is what makes it work, which is why Android
+     gets a button rather than an automatic redirect.
+
+     S.browser_fallback_url means a device with no Play Store (Fire tablets,
+     some China ROMs) still lands on the web page automatically. */
+  function playIntentUrl(httpsUrl) {
+    var params = incomingParams();
+    /* Play Console reads &referrer= for install attribution */
+    var referrer = params ? "&referrer=" + encodeURIComponent(params) : "";
+
+    /* Firefox Android doesn't implement intent://; market:// is its route. */
+    if (/Firefox/i.test(navigator.userAgent || "")) {
+      return "market://details?id=" + ANDROID_PKG + referrer;
+    }
+
+    return "intent://details?id=" + ANDROID_PKG + referrer +
+           "#Intent;scheme=market;package=com.android.vending;" +
+           "S.browser_fallback_url=" + encodeURIComponent(httpsUrl) + ";end";
+  }
+
+  if (target === "android") {
+    var intentUrl = playIntentUrl(dest);
+    var playLink = document.getElementById("play-link");
+    if (playLink) playLink.href = intentUrl;
+
+    /* Worth attempting: a few browsers still honour it, and it costs nothing
+       when they don't. The button below is the path that actually works. */
+    nav(intentUrl);
+
+    showLinks("Tap to open NeuralSound in Google Play:");
+  } else {
+    nav(dest);
+
+    /* If the store didn't take over (in-app browser, blocked hand-off),
+       reveal the manual buttons. */
+    setTimeout(function () {
+      showLinks("Choose how you'd like to open NeuralSound:");
+    }, FALLBACK_MS);
+  }
+})();
+</script>
+
+</body>
+</html>
