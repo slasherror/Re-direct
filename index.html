@@ -56,7 +56,7 @@
   <p id="msg">Taking you to the right place…</p>
 
   <div class="links" id="links">
-    <a class="btn" href="https://apps.apple.com/us/app/neuralsound-vocal-remover-ai/id6756906827">Download on the App Store</a>
+    <a class="btn" id="ios-link" href="https://apps.apple.com/us/app/neuralsound-vocal-remover-ai/id6756906827">Download on the App Store</a>
     <a class="btn" id="play-link" href="https://play.google.com/store/apps/details?id=com.neuralsound.musicseparation">Get it on Google Play</a>
     <a class="btn" href="https://neuralsound.org/tools/music-separation">Open in your browser</a>
     <div class="hint">Not redirected automatically? Pick an option above.</div>
@@ -80,11 +80,16 @@
      Must match the id in DEST.android. */
   var ANDROID_PKG = "com.neuralsound.musicseparation";
 
+  /* Numeric App Store id, from the DEST.ios URL. */
+  var IOS_APP_ID = "6756906827";
+
   /* Forward incoming ?utm_source=... etc. to the destination. Set to false to disable. */
   var FORWARD_QUERY = true;
 
-  /* Show the manual buttons if the redirect hasn't happened by then (ms). */
-  var FALLBACK_MS = 2500;
+  /* Show the manual buttons if the redirect hasn't happened by then (ms).
+     Kept short: when the store does take over, this timer never fires, so
+     the only person who waits is someone the redirect already failed for. */
+  var FALLBACK_MS = 1200;
 
   /* ------------------------------------------------------------------ *
    * 2. PLATFORM DETECTION
@@ -175,42 +180,43 @@
     if (l) l.className = "links show";
   }
 
-  /* An https://play.google.com link renders the store's *web page* in the
-     browser instead of opening the Play Store app. The app-targeting URL
-     below fixes that — but Chrome only hands off to another app when the
-     navigation carries user activation, so firing it on page load is
-     silently ignored. The tap is what makes it work, which is why Android
-     gets a button rather than an automatic redirect.
-
-     S.browser_fallback_url means a device with no Play Store (Fire tablets,
-     some China ROMs) still lands on the web page automatically. */
-  function playIntentUrl(httpsUrl) {
+  /* Bare market://, deliberately without S.browser_fallback_url. When a
+     browser declines an app launch it does not report an error — it silently
+     follows that fallback to the Play Store *web page*, which is impossible
+     to tell apart from the handoff never being attempted. */
+  function playStoreUrl() {
     var params = incomingParams();
     /* Play Console reads &referrer= for install attribution */
     var referrer = params ? "&referrer=" + encodeURIComponent(params) : "";
+    return "market://details?id=" + ANDROID_PKG + referrer;
+  }
 
-    /* Firefox Android doesn't implement intent://; market:// is its route. */
-    if (/Firefox/i.test(navigator.userAgent || "")) {
-      return "market://details?id=" + ANDROID_PKG + referrer;
-    }
-
-    return "intent://details?id=" + ANDROID_PKG + referrer +
-           "#Intent;scheme=market;package=com.android.vending;" +
-           "S.browser_fallback_url=" + encodeURIComponent(httpsUrl) + ";end";
+  /* iOS opens https://apps.apple.com in the App Store only via a Universal
+     Link, and Universal Links are ignored for script-driven navigation inside
+     an in-app browser — so in Instagram's WKWebView the redirect just sits
+     there. itms-appss: has no web handler, so the webview must hand it to the
+     system. Apple's own servers make this exact substitution when they detect
+     iOS, which is why the link works when WhatsApp passes it to Safari. */
+  function iosStoreUrl() {
+    return "itms-appss://apps.apple.com/us/app/id" + IOS_APP_ID + "?mt=8";
   }
 
   if (target === "android") {
-    var intentUrl = playIntentUrl(dest);
+    /* Chrome only launches another app when the navigation carries user
+       activation, so a scripted redirect on load is refused. The tap is the
+       mechanism — no automatic attempt, since a refused one would consume
+       the moment without the user seeing anything. */
     var playLink = document.getElementById("play-link");
-    if (playLink) playLink.href = intentUrl;
-
-    /* Worth attempting: a few browsers still honour it, and it costs nothing
-       when they don't. The button below is the path that actually works. */
-    nav(intentUrl);
-
+    if (playLink) playLink.href = playStoreUrl();
     showLinks("Tap to open NeuralSound in Google Play:");
   } else {
-    nav(dest);
+    if (target === "ios") {
+      var appLink = document.getElementById("ios-link");
+      if (appLink) appLink.href = iosStoreUrl();
+      nav(iosStoreUrl());
+    } else {
+      nav(dest);
+    }
 
     /* If the store didn't take over (in-app browser, blocked hand-off),
        reveal the manual buttons. */
