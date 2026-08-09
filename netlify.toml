@@ -1,0 +1,9 @@
+[build]
+  publish = "."
+
+# Runs before the static file is served, so "/" is a real HTTP redirect
+# rather than an HTML page that redirects itself. In-app browsers block
+# scripted navigation to app schemes; they honour server redirects.
+[[edge_functions]]
+  path = "/"
+  function = "redirect"
