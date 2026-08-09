@@ -16,16 +16,27 @@
  * That is the difference, not the scheme. AppsFlyer's links (moises.app)
  * work this way: 301 -> 301 -> itms-appss:// with no HTML in between.
  *
- * Two details worth keeping:
+ * Three details worth keeping:
+ *   - iOS goes to the https apps.apple.com URL, not itms-appss: directly.
+ *     Apple's own server converts the scheme when it sees an iOS user-agent,
+ *     and a webview is likelier to honour an app-scheme redirect issued by
+ *     apple.com than one issued by our domain. Costs one extra hop, and is
+ *     exactly what the AppsFlyer chain does.
  *   - Android gets bare `market://`, never `intent://` with
  *     S.browser_fallback_url. When a launch is declined the browser silently
  *     follows that fallback to the Play *web* page, which is impossible to
- *     distinguish from the handoff never happening.
+ *     distinguish from the handoff never happening. Note the asymmetry with
+ *     iOS: Google performs no equivalent conversion, so the https Play URL
+ *     renders the store as a web page and cannot be used here.
  *   - Response.redirect() rejects non-http(s) URLs, so the Location header is
- *     set manually.
+ *     set manually. This also lets us send Cache-Control: no-store, which
+ *     matters because the response varies by device.
  */
 
-const IOS_APP_ID = "6756906827";
+import type { Config } from "@netlify/edge-functions";
+
+const IOS_URL =
+  "https://apps.apple.com/us/app/neuralsound-vocal-remover-ai/id6756906827";
 const ANDROID_PKG = "com.neuralsound.musicseparation";
 const WEB_URL = "https://neuralsound.org/tools/music-separation";
 
@@ -34,8 +45,9 @@ const WEB_URL = "https://neuralsound.org/tools/music-separation";
 const FIRE = /\bSilk\/|\bKF[A-Z]{2,5}\b|Kindle Fire/i;
 
 // Either a real Mac or an iPad in desktop mode — Safari sends an identical
-// user-agent for both. Only navigator.maxTouchPoints separates them, and that
-// is client-side, so this one case needs a page.
+// user-agent for both, and desktop mode is the iPad default. Only
+// navigator.maxTouchPoints separates them, and that is client-side, so this
+// one case needs a page. Matching on /iPad/ alone misses most iPads.
 const MAC_LIKE = /Macintosh|Mac OS X/i;
 
 type Kind = "ios" | "android" | "web" | "ambiguous";
@@ -53,6 +65,13 @@ function withParams(url: string, params: string): string {
   return url + (url.includes("?") ? "&" : "?") + params;
 }
 
+function redirect(url: string): Response {
+  return new Response(null, {
+    status: 302,
+    headers: { Location: url, "Cache-Control": "no-store" },
+  });
+}
+
 export default async (request: Request): Promise<Response> => {
   const url = new URL(request.url);
   const ua = request.headers.get("user-agent") ?? "";
@@ -67,12 +86,12 @@ export default async (request: Request): Promise<Response> => {
       ? (forced as Kind)
       : detect(ua);
 
+  const iosUrl = withParams(IOS_URL, params);
   const webUrl = withParams(WEB_URL, params);
 
   if (kind === "ambiguous") {
     // Renders nothing; reads a touch-point count the edge cannot see, then
     // redirects itself. MacBook -> web, iPad -> App Store.
-    const iosUrl = `itms-appss://apps.apple.com/us/app/id${IOS_APP_ID}?mt=8`;
     const html = `<!DOCTYPE html><html><head><meta charset="utf-8">
 <title>NeuralSound</title><style>html{background:#0A0C11}</style></head><body>
 <script>
@@ -89,21 +108,17 @@ location.replace((navigator.maxTouchPoints || 0) > 1
     });
   }
 
-  let dest: string;
-  if (kind === "ios") {
-    dest = `itms-appss://apps.apple.com/us/app/id${IOS_APP_ID}?mt=8`;
-  } else if (kind === "android") {
+  if (kind === "ios") return redirect(iosUrl);
+
+  if (kind === "android") {
     // Play Console reads &referrer= for install attribution.
     const ref = params ? `&referrer=${encodeURIComponent(params)}` : "";
-    dest = `market://details?id=${ANDROID_PKG}${ref}`;
-  } else {
-    dest = webUrl;
+    return redirect(`market://details?id=${ANDROID_PKG}${ref}`);
   }
 
-  return new Response(null, {
-    status: 302,
-    headers: { Location: dest, "Cache-Control": "no-store" },
-  });
+  return redirect(webUrl);
 };
 
-export const config = { path: "/" };
+export const config: Config = {
+  path: "/",
+};
