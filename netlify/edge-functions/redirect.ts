@@ -22,22 +22,22 @@ function redirect(url: string): Response {
 export default (request: Request): Response => {
   const ua = request.headers.get("user-agent") ?? "";
 
-  // Android → Google Play
+  // Android
   if (/Android/i.test(ua)) {
     return redirect(ANDROID_URL);
   }
 
-  // iPhone / iPad / iPod → Apple App Store
+  // iPhone / iPad / iPod
   if (/iPhone|iPad|iPod/i.test(ua)) {
     return redirect(IOS_URL);
   }
 
-  // Chrome / Firefox / Edge on iOS
+  // iOS Chrome / Firefox / Edge
   if (/CriOS|FxiOS|EdgiOS/i.test(ua)) {
     return redirect(IOS_URL);
   }
 
-  // Desktop / laptop / everything else → NeuralSound Web
+  // Desktop / everything else
   return redirect(WEB_URL);
 };
 
