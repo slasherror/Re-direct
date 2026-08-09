@@ -1,10 +1,16 @@
 import type { Config } from "@netlify/edge-functions";
 
+// Short id form with ?mt=8 — the exact shape AppsFlyer sends. Apple's server
+// 301s this to itms-appss:// when it sees an iOS user-agent, so the App Store
+// app opens rather than the web listing.
 const IOS_URL =
-  "https://apps.apple.com/us/app/neuralsound-vocal-remover-ai/id6756906827";
+  "https://apps.apple.com/us/app/id6756906827?mt=8";
 
+// market://, not https://play.google.com. Google performs no equivalent of
+// Apple's scheme conversion: the https URL returns 200 and renders the store
+// as a web page. market:// has no web handler, so the Play Store app takes it.
 const ANDROID_URL =
-  "https://play.google.com/store/apps/details?id=com.neuralsound.musicseparation";
+  "market://details?id=com.neuralsound.musicseparation";
 
 const WEB_URL =
   "https://neuralsound.org/tools/music-separation";
