@@ -27,17 +27,44 @@ function tag(query: URLSearchParams, name: string): string {
   return (query.get(name) ?? "").trim().toLowerCase().slice(0, 100);
 }
 
-function openedFromInstagram(request: Request, ua: string): boolean {
+// The plain link sits in the Instagram bio, so a visit that carries no clue at
+// all counts as this. Set it to "" if the link is shared widely elsewhere.
+const DEFAULT_SOURCE = "instagram";
+
+// What each app writes in its built-in browser's user agent.
+const APP_BROWSERS: [string, RegExp][] = [
+  ["instagram", /\bInstagram\b/i],
+  ["facebook", /\bFB(AN|AV|_IAB)\b/i],
+  ["tiktok", /musical_ly|BytedanceWebview|\btrill_/i],
+];
+
+// The site, or Android app, that the visitor came from.
+const REFERRERS: [string, RegExp][] = [
+  ["instagram", /(^|\.)instagram\.com$|^com\.instagram\.android$/],
+  ["facebook", /(^|\.)facebook\.com$|^com\.facebook\.\w+$/],
+  ["tiktok", /(^|\.)tiktok\.com$/],
+  ["youtube", /(^|\.)youtube\.com$|^com\.google\.android\.youtube$/],
+  ["website", /(^|\.)neuralsound\.org$/],
+];
+
+function match(list: [string, RegExp][], text: string): string {
+  return list.find(([, pattern]) => pattern.test(text))?.[0] ?? "";
+}
+
+function detectSource(request: Request, ua: string): string {
+  const app = match(APP_BROWSERS, ua);
+  if (app) return app;
   const referer = request.headers.get("referer") ?? "";
-  return /\bInstagram\b/i.test(ua) ||
-    /^https?:\/\/([\w-]+\.)*instagram\.com(\/|$)/i.test(referer);
+  if (!referer) return DEFAULT_SOURCE;
+  // A referrer that is not listed is a known other place, so nothing is guessed.
+  const host = /^[a-z-]+:\/\/([^/?#:]+)/i.exec(referer)?.[1] ?? "";
+  return match(REFERRERS, host.toLowerCase());
 }
 
 // Where the visitor came from, such as utm_source=instagram; null when not known.
 function sourceTags(request: Request, ua: string): URLSearchParams | null {
   const query = new URL(request.url).searchParams;
-  let source = tag(query, "utm_source");
-  if (!source && openedFromInstagram(request, ua)) source = "instagram";
+  let source = tag(query, "utm_source") || detectSource(request, ua);
   // The app and backend only know the full name.
   if (source === "ig") source = "instagram";
   if (!source) return null;
