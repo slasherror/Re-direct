@@ -68,13 +68,42 @@ test("AC-2: the other channels work, and a tag beats the browser it opens in", (
   }
 });
 
-test("no known source: no referrer is invented", () => {
-  assert.equal(visit("", CHROME_ANDROID), LISTING);
-  assert.equal(visit("?utm_medium=bio", CHROME_ANDROID), LISTING);
+test("the plain bio link counts as instagram when the browser gives no clue", () => {
+  assert.equal(visit("", CHROME_ANDROID), `${LISTING}&referrer=utm_source%3Dinstagram`);
   assert.equal(
-    visit("", CHROME_ANDROID, { referer: "https://notinstagram.com/" }),
-    LISTING,
+    visit("", CHROME_ANDROID, { referer: "android-app://com.instagram.android/" }),
+    `${LISTING}&referrer=utm_source%3Dinstagram`,
   );
+  assert.equal(
+    referrerOf(visit("?utm_medium=bio", CHROME_ANDROID)),
+    "utm_source=instagram&utm_medium=bio",
+  );
+});
+
+test("other known places keep their own name on the plain link", () => {
+  const from = (referer) => referrerOf(visit("", CHROME_ANDROID, { referer }));
+  assert.equal(from("https://l.facebook.com/"), "utm_source=facebook");
+  assert.equal(from("https://www.tiktok.com/"), "utm_source=tiktok");
+  assert.equal(from("https://www.youtube.com/"), "utm_source=youtube");
+  assert.equal(from("https://neuralsound.org/blog"), "utm_source=website");
+  assert.equal(
+    referrerOf(visit("", `${CHROME_ANDROID} [FB_IAB/FB4A;FBAV/480.0.0.0;]`)),
+    "utm_source=facebook",
+  );
+  assert.equal(
+    referrerOf(visit("", `${CHROME_ANDROID} trill_350103 BytedanceWebview/d8a21c6`)),
+    "utm_source=tiktok",
+  );
+});
+
+test("a visit from some other site is not called instagram", () => {
+  for (const referer of [
+    "https://notinstagram.com/",
+    "https://www.google.com/",
+    "https://evil.test/?u=https://instagram.com/",
+  ]) {
+    assert.equal(visit("", CHROME_ANDROID, { referer }), LISTING);
+  }
 });
 
 test("odd values cannot break out of the link", () => {
@@ -114,8 +143,11 @@ test("any other device from Instagram: website link tagged with utm_source", () 
   );
 });
 
-test("iPhone and desktop from elsewhere go where they did before", () => {
-  assert.equal(visit("", SAFARI_IPHONE), APP_STORE);
-  assert.equal(visit("", DESKTOP), WEB);
-  assert.equal(visit("", MAC), WEB);
+test("iPhone and desktop: no clue counts as instagram, another site stays untagged", () => {
+  const google = { referer: "https://www.google.com/" };
+  assert.equal(visit("", SAFARI_IPHONE), `${APP_STORE}?ct=instagram&mt=8`);
+  assert.equal(visit("", DESKTOP), `${WEB}?utm_source=instagram`);
+  assert.equal(visit("", SAFARI_IPHONE, google), APP_STORE);
+  assert.equal(visit("", DESKTOP, google), WEB);
+  assert.equal(visit("", MAC, google), WEB);
 });
